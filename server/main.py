@@ -120,6 +120,41 @@ class CreatePurchaseOrderRequest(BaseModel):
     expected_delivery_date: str
     notes: Optional[str] = None
 
+class RestockRecommendation(BaseModel):
+    sku: str
+    name: str
+    category: str
+    warehouse: str
+    current_quantity: int
+    reorder_point: int
+    deficit: int
+    recommended_quantity: int
+    unit_cost: float
+    line_cost: float
+    priority_score: float
+    stock_status: str
+    has_demand_forecast: bool
+    demand_trend: Optional[str] = None
+    has_backlog: bool
+    backlog_shortage: int
+
+class RestockSummary(BaseModel):
+    total_candidates: int
+    items_funded: int
+    items_unfunded: int
+    budget_utilization: float
+    categories_covered: List[str]
+    warehouses_covered: List[str]
+
+class RestockResponse(BaseModel):
+    budget: float
+    total_cost: float
+    remaining_budget: float
+    items_count: int
+    recommendations: List[RestockRecommendation]
+    skipped_items: List[RestockRecommendation]
+    summary: RestockSummary
+
 # API endpoints
 @app.get("/")
 def root():
@@ -303,6 +338,162 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+def _calc_stock_deficit_score(item: dict) -> float:
+    qty = item["quantity_on_hand"]
+    rp = item["reorder_point"]
+    if rp == 0:
+        return 0
+    if qty <= rp:
+        return min(100, ((rp - qty) / rp) * 100)
+    return max(0, 30 - ((qty - rp) / (rp * 0.5)) * 30)
+
+
+def _calc_demand_score(forecast: Optional[dict]) -> float:
+    if not forecast:
+        return 30
+    trend = forecast.get("trend", "stable")
+    current = forecast.get("current_demand", 0)
+    forecasted = forecast.get("forecasted_demand", 0)
+    if trend == "increasing" and current > 0:
+        return min(100, 50 + ((forecasted - current) / current) * 100)
+    if trend == "stable":
+        return 30
+    if trend == "decreasing" and current > 0:
+        return max(0, 15 - ((current - forecasted) / current) * 30)
+    return 30
+
+
+def _calc_backlog_score(backlog_entry: Optional[dict]) -> float:
+    if not backlog_entry:
+        return 0
+    needed = backlog_entry.get("quantity_needed", 0)
+    available = backlog_entry.get("quantity_available", 0)
+    if needed == 0:
+        return 0
+    shortage = max(0, needed - available)
+    base = (shortage / needed) * 100
+    priority = backlog_entry.get("priority", "medium")
+    multiplier = 1.5 if priority == "high" else (0.7 if priority == "low" else 1.0)
+    return min(100, base * multiplier)
+
+
+import math
+
+def _calc_order_quantity(item: dict, forecast: Optional[dict], backlog_entry: Optional[dict]) -> int:
+    base_qty = max(0, item["reorder_point"] - item["quantity_on_hand"])
+    demand_boost = 0
+    if forecast and forecast.get("trend") == "increasing" and base_qty > 0:
+        demand_boost = math.ceil(base_qty * 0.25)
+    backlog_fill = 0
+    if backlog_entry:
+        backlog_fill = max(0, backlog_entry.get("quantity_needed", 0) - backlog_entry.get("quantity_available", 0))
+    return base_qty + demand_boost + backlog_fill
+
+
+@app.get("/api/restock/recommendations", response_model=RestockResponse)
+def get_restock_recommendations(
+    budget: float,
+    warehouse: Optional[str] = "all",
+    category: Optional[str] = "all"
+):
+    if budget <= 0:
+        raise HTTPException(status_code=422, detail="Budget must be greater than zero")
+
+    filtered = apply_filters(inventory_items, warehouse, category)
+
+    forecast_by_sku = {f["item_sku"]: f for f in demand_forecasts}
+    forecast_by_name = {f["item_name"].lower(): f for f in demand_forecasts}
+    backlog_by_sku = {b["item_sku"]: b for b in backlog_items}
+    backlog_by_name = {b["item_name"].lower(): b for b in backlog_items}
+
+    scored = []
+    for item in filtered:
+        if item["quantity_on_hand"] > item["reorder_point"] * 1.5:
+            continue
+
+        forecast = forecast_by_sku.get(item["sku"]) or forecast_by_name.get(item["name"].lower())
+        backlog = backlog_by_sku.get(item["sku"]) or backlog_by_name.get(item["name"].lower())
+
+        stock_score = _calc_stock_deficit_score(item)
+        demand_score = _calc_demand_score(forecast)
+        backlog_score = _calc_backlog_score(backlog)
+        priority = stock_score * 0.50 + demand_score * 0.30 + backlog_score * 0.20
+
+        order_qty = _calc_order_quantity(item, forecast, backlog)
+        if order_qty <= 0:
+            continue
+
+        deficit = max(0, item["reorder_point"] - item["quantity_on_hand"])
+        qty = item["quantity_on_hand"]
+        rp = item["reorder_point"]
+        if qty <= rp * 0.5:
+            stock_status = "critical"
+        elif qty <= rp:
+            stock_status = "low"
+        else:
+            stock_status = "adequate"
+
+        backlog_shortage = 0
+        if backlog:
+            backlog_shortage = max(0, backlog.get("quantity_needed", 0) - backlog.get("quantity_available", 0))
+
+        scored.append({
+            "sku": item["sku"],
+            "name": item["name"],
+            "category": item["category"],
+            "warehouse": item["warehouse"],
+            "current_quantity": qty,
+            "reorder_point": rp,
+            "deficit": deficit,
+            "recommended_quantity": order_qty,
+            "unit_cost": item["unit_cost"],
+            "line_cost": round(order_qty * item["unit_cost"], 2),
+            "priority_score": round(priority, 2),
+            "stock_status": stock_status,
+            "has_demand_forecast": forecast is not None,
+            "demand_trend": forecast.get("trend") if forecast else None,
+            "has_backlog": backlog is not None,
+            "backlog_shortage": backlog_shortage,
+        })
+
+    scored.sort(key=lambda x: (-x["priority_score"], -x["deficit"], x["unit_cost"]))
+
+    funded = []
+    skipped = []
+    remaining = budget
+
+    for item in scored:
+        if item["line_cost"] <= remaining:
+            funded.append(item)
+            remaining -= item["line_cost"]
+        elif item["unit_cost"] <= remaining:
+            affordable_qty = int(remaining // item["unit_cost"])
+            partial = {**item, "recommended_quantity": affordable_qty, "line_cost": round(affordable_qty * item["unit_cost"], 2)}
+            funded.append(partial)
+            remaining -= partial["line_cost"]
+        else:
+            skipped.append(item)
+
+    total_cost = round(budget - remaining, 2)
+
+    return {
+        "budget": budget,
+        "total_cost": total_cost,
+        "remaining_budget": round(remaining, 2),
+        "items_count": len(funded),
+        "recommendations": funded,
+        "skipped_items": skipped,
+        "summary": {
+            "total_candidates": len(scored),
+            "items_funded": len(funded),
+            "items_unfunded": len(skipped),
+            "budget_utilization": round((total_cost / budget) * 100, 2) if budget > 0 else 0,
+            "categories_covered": list(set(r["category"] for r in funded)),
+            "warehouses_covered": list(set(r["warehouse"] for r in funded)),
+        }
+    }
+
 
 if __name__ == "__main__":
     import uvicorn

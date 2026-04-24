@@ -6,6 +6,7 @@ export default {
     orders: '注文',
     finance: '財務',
     demandForecast: '需要予測',
+    restock: '補充プランナー',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
   },
@@ -185,6 +186,46 @@ export default {
       change: '変化',
       trend: 'トレンド',
       period: '期間'
+    }
+  },
+
+  // Restock Planner
+  restock: {
+    title: '補充プランナー',
+    description: '予算内で在庫補充を計画する',
+    budgetLabel: '補充予算',
+    budgetPlaceholder: '予算額を入力...',
+    calculate: 'プランを計算',
+    summaryBudget: '総予算',
+    summaryAllocated: '割当済み',
+    summaryRemaining: '残額',
+    summaryItems: '補充品目数',
+    planTitle: '補充プラン',
+    unfundedTitle: '予算超過品目',
+    budgetUtilization: '予算使用率',
+    additionalBudgetNeeded: '追加予算が必要',
+    noBudget: '予算を入力して補充推奨を生成してください',
+    noItems: '現在のフィルターで補充が必要な品目はありません',
+    budgetTooSmall: '予算が少なすぎて品目を補充できません',
+    table: {
+      priority: '優先度',
+      sku: 'SKU',
+      itemName: '品目名',
+      category: 'カテゴリ',
+      warehouse: '倉庫',
+      currentQty: '現在数量',
+      reorderPoint: '再注文点',
+      orderQty: '発注数量',
+      unitCost: '単価',
+      lineCost: '合計金額',
+      status: 'ステータス',
+      demandTrend: '需要',
+      backlog: 'バックログ'
+    },
+    stockStatus: {
+      critical: '危機的',
+      low: '僅少',
+      adequate: '適量'
     }
   },
 

@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restock: 'Restock Planner',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -185,6 +186,46 @@ export default {
       change: 'Change',
       trend: 'Trend',
       period: 'Period'
+    }
+  },
+
+  // Restock Planner
+  restock: {
+    title: 'Restock Planner',
+    description: 'Plan inventory restocking within budget constraints',
+    budgetLabel: 'Restocking Budget',
+    budgetPlaceholder: 'Enter budget amount...',
+    calculate: 'Calculate Plan',
+    summaryBudget: 'Total Budget',
+    summaryAllocated: 'Allocated',
+    summaryRemaining: 'Remaining',
+    summaryItems: 'Items to Restock',
+    planTitle: 'Restocking Plan',
+    unfundedTitle: 'Items Beyond Budget',
+    budgetUtilization: 'Budget Utilization',
+    additionalBudgetNeeded: 'Additional budget needed',
+    noBudget: 'Enter a budget to generate restocking recommendations',
+    noItems: 'No items need restocking with current filters',
+    budgetTooSmall: 'Budget is too small to restock any items',
+    table: {
+      priority: 'Priority',
+      sku: 'SKU',
+      itemName: 'Item Name',
+      category: 'Category',
+      warehouse: 'Warehouse',
+      currentQty: 'Current Qty',
+      reorderPoint: 'Reorder Pt',
+      orderQty: 'Order Qty',
+      unitCost: 'Unit Cost',
+      lineCost: 'Line Cost',
+      status: 'Status',
+      demandTrend: 'Demand',
+      backlog: 'Backlog'
+    },
+    stockStatus: {
+      critical: 'Critical',
+      low: 'Low',
+      adequate: 'Adequate'
     }
   },
 
